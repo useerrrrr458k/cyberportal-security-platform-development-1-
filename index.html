@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- CSP stricte : aucun script inline, aucun eval. 'unsafe-inline' limité aux STYLES (jauges/Tailwind CDN).
+       GitHub Pages ne permet pas de poser des en-têtes HTTP : la CSP est donc portée par cette balise <meta>. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="dark light">
+  <meta name="description" content="CyberPortal — plateforme d'entreprise sécurisée : IAM, coffre-fort chiffré, SIEM/SOAR, outils réseau. Projet Bac Pro CIEL.">
+  <title>CyberPortal — Portail sécurisé & SOC</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 4 56 14v18c0 14-10 24-24 28C18 56 8 46 8 32V14z' fill='%2322d3ee'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+  <!-- Tailwind (CDN) : utilisé uniquement pour quelques utilitaires de mise en page. L'application fonctionne sans. -->
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+</head>
+<body>
+  <noscript><div class="warn-banner">JavaScript est requis pour CyberPortal.</div></noscript>
+
+  <!-- Écran de démarrage (initialisation crypto asynchrone) -->
+  <div id="boot" class="boot" role="status" aria-live="polite">
+    <div class="spinner"></div>
+    <div id="bootMsg">Initialisation cryptographique sécurisée…</div>
+  </div>
+
+  <!-- ===================== EN-TÊTE ===================== -->
+  <header class="topbar">
+    <a class="brand" href="#/dashboard" aria-label="CyberPortal">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#34d399"/></linearGradient></defs><path d="M32 4 56 14v18c0 14-10 24-24 28C18 56 8 46 8 32V14z" fill="url(#lg)"/><path d="M22 32l7 7 14-15" fill="none" stroke="#04202a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Cyber<b>Portal</b></span><small>SOC • CIEL 2026</small>
+    </a>
+    <div class="top-chips">
+      <span class="chip" id="chipCrypto" title="Moteur cryptographique">🔐 …</span>
+      <span class="chip" id="chipTls" title="Canal de transport">🌐 …</span>
+      <span class="chip" id="chipIp" title="Adresse IP source simulée">IP …</span>
+    </div>
+    <div class="top-actions">
+      <span id="sessionTimer" class="chip hidden" title="Verrouillage automatique après 10 min d'inactivité">⏱ 10:00</span>
+      <button id="btnSound" class="icon-btn" type="button" aria-label="Activer/désactiver l'alerte sonore" title="Alerte sonore">🔔</button>
+      <button id="btnTheme" class="icon-btn" type="button" aria-label="Changer de thème" title="Thème Dark / Light">🌓</button>
+      <span id="userBadge" class="user-badge hidden"></span>
+      <button id="btnLogout" class="btn btn-ghost btn-sm hidden" type="button">Déconnexion</button>
+    </div>
+  </header>
+
+  <div id="vulnBanner" class="vuln-banner hidden" role="alert">⚠️ MODE VULNÉRABLE ACTIF — Défenses désactivées : <span id="vulnList"></span> ⚠️</div>
+  <div id="httpsBanner" class="warn-banner hidden" role="alert"></div>
+
+  <div class="layout">
+    <nav id="sidebar" class="sidebar hidden" aria-label="Navigation principale"></nav>
+
+    <main id="main">
+      <!-- ===================== CONNEXION ===================== -->
+      <section id="view-login" class="view" hidden>
+        <div class="auth-grid">
+          <div class="card auth-card">
+            <h1>🔐 Connexion sécurisée</h1>
+            <p class="hint">Authentification forte : mot de passe (PBKDF2) + code TOTP à 6 chiffres.</p>
+
+            <form id="loginForm" data-csrf autocomplete="off" novalidate>
+              <input type="hidden" name="_csrf">
+              <label for="loginEmail">Adresse e-mail</label>
+              <input id="loginEmail" name="email" type="email" required maxlength="120" autocomplete="username" placeholder="prenom.nom@entreprise.fr">
+              <label for="loginPassword">Mot de passe</label>
+              <input id="loginPassword" name="password" type="password" required maxlength="128" autocomplete="current-password">
+              <label for="loginCaptchaA">Vérification anti-robot</label>
+              <div class="captcha-row">
+                <span class="captcha-q" id="loginCaptchaQ">…</span>
+                <input id="loginCaptchaA" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="Réponse" required>
+                <button type="button" class="icon-btn" id="loginCaptchaRefresh" aria-label="Nouveau défi">↻</button>
+              </div>
+              <div class="btn-row"><button type="submit" id="loginSubmit" class="btn btn-primary">Se connecter</button><a class="btn btn-ghost" href="#/register">Créer un compte</a></div>
+              <div id="loginMsg" class="form-msg" role="alert"></div>
+              <div id="lockBox" class="lock-box hidden">
+                <b>⛔ Compte verrouillé (anti brute-force)</b>
+                <div>Déverrouillage automatique dans <span class="count" id="lockCountdown">15:00</span></div>
+              </div>
+            </form>
+
+            <form id="mfaForm" class="hidden" data-csrf autocomplete="off" novalidate>
+              <input type="hidden" name="_csrf">
+              <h3>🔑 Double authentification (TOTP)</h3>
+              <p class="hint">Saisissez le code à 6 chiffres de votre application d'authentification (renouvelé toutes les 30 s).</p>
+              <label for="mfaCode">Code à 6 chiffres</label>
+              <input id="mfaCode" type="text" inputmode="numeric" maxlength="7" autocomplete="one-time-code" placeholder="123 456" required>
+              <div class="btn-row"><button type="submit" class="btn btn-primary" id="mfaSubmit">Valider</button><button type="button" class="btn btn-ghost" id="mfaCancel">Annuler</button></div>
+              <div id="mfaMsg" class="form-msg" role="alert"></div>
+            </form>
+          </div>
+
+          <aside class="card jury-card" id="juryBox" aria-label="Accès rapide jury">
+            <h2>🎓 Accès Rapide Jury</h2>
+            <p class="hint">Encart de démonstration (à retirer en production). Remplissage 1 clic + code 2FA en temps réel.</p>
+            <div class="jury-row">
+              <div><b>Administrateur SOC</b><br><span class="mono small">admin@cyberportal.fr</span></div>
+              <div style="text-align:right"><div class="totp-code" id="juryAdminCode">––– –––</div><button type="button" class="btn btn-sm btn-primary" id="fillAdmin">Remplir ADMIN</button></div>
+            </div>
+            <div class="jury-row">
+              <div><b>Client (USER)</b><br><span class="mono small">client@cyberportal.fr</span></div>
+              <div style="text-align:right"><div class="totp-code" id="juryClientCode">––– –––</div><button type="button" class="btn btn-sm btn-primary" id="fillClient">Remplir CLIENT</button></div>
+            </div>
+            <div class="progress" id="juryBar" aria-hidden="true"><i style="width:100%"></i></div>
+            <p class="hint">Code TOTP valide encore <b id="juryTime">30</b> s — RFC 6238 (HMAC-SHA1, 30 s, 6 chiffres).</p>
+            <p class="hint">Mots de passe : <span class="mono">Admin@CIEL2026!</span> / <span class="mono">Client@CIEL2026!</span></p>
+            <div class="btn-row">
+              <button type="button" class="btn btn-sm" id="fillCaptcha">🧮 Résoudre le captcha</button>
+              <button type="button" class="btn btn-sm" id="fillMfa">🔑 Coller le code 2FA</button>
+              <button type="button" class="btn btn-sm" id="juryNewIp">🔀 Nouvelle IP simulée</button>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-sm btn-danger" id="juryBrute">⚔️ Simuler brute-force (dictionnaire)</button>
+              <button type="button" class="btn btn-sm" id="juryUnlock">🔓 Purger verrous &amp; bans (démo)</button>
+              <button type="button" class="btn btn-sm" id="juryRepair">🔧 Réparer comptes démo</button>
+            </div>
+            <div id="bruteLog" class="brute-log" aria-live="polite"></div>
+            <p class="hint" id="juryInfo"></p>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ===================== INSCRIPTION ===================== -->
+      <section id="view-register" class="view" hidden>
+        <div class="card" style="max-width:720px;margin:20px auto">
+          <h1>📝 Créer un compte</h1>
+          <p class="hint">Politique ANSSI : 12 caractères minimum, 4 classes de caractères, dictionnaire anti-mots de passe compromis, entropie ≥ 60 bits.</p>
+          <form id="registerForm" data-csrf autocomplete="off" novalidate>
+            <input type="hidden" name="_csrf">
+            <div class="row">
+              <div><label for="regName">Nom complet</label><input id="regName" type="text" maxlength="60" required autocomplete="name"></div>
+              <div><label for="regEmail">Adresse e-mail</label><input id="regEmail" type="email" maxlength="120" required autocomplete="email"></div>
+            </div>
+            <div class="row">
+              <div><label for="regPassword">Mot de passe</label><input id="regPassword" type="password" maxlength="128" required autocomplete="new-password"></div>
+              <div><label for="regConfirm">Confirmation</label><input id="regConfirm" type="password" maxlength="128" required autocomplete="new-password"></div>
+            </div>
+            <div class="meter"><div id="regMeter" class="meter-bar" style="width:0%"></div></div>
+            <div class="hint" id="regEntropy">Entropie : 0 bit</div>
+            <ul class="checks" id="regChecks"></ul>
+            <label class="check"><input id="regConsent" type="checkbox"> <span>Je consens explicitement au traitement de mes données personnelles (RGPD art. 6-1-a) pour la gestion de mon compte, de mes tickets et de mon coffre-fort. Je peux exercer mes droits (accès, portabilité, effacement) depuis l'onglet « Conformité ».</span></label>
+            <label for="registerCaptchaA">Vérification anti-robot</label>
+            <div class="captcha-row">
+              <span class="captcha-q" id="registerCaptchaQ">…</span>
+              <input id="registerCaptchaA" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="Réponse" required>
+              <button type="button" class="icon-btn" id="registerCaptchaRefresh" aria-label="Nouveau défi">↻</button>
+            </div>
+            <div class="btn-row"><button type="submit" class="btn btn-primary">Créer mon compte</button><a class="btn btn-ghost" href="#/login">J'ai déjà un compte</a></div>
+            <div id="regMsg" class="form-msg" role="alert"></div>
+          </form>
+        </div>
+      </section>
+
+      <!-- ===================== TABLEAU DE BORD ===================== -->
+      <section id="view-dashboard" class="view" hidden>
+        <div id="dashContent"></div>
+      </section>
+
+      <!-- ===================== TICKETS ===================== -->
+      <section id="view-tickets" class="view" hidden>
+        <h2 class="view-title">🎫 Tickets d'incident <span class="chip">signés ECDSA / HMAC</span></h2>
+        <div class="grid cols-2">
+          <div class="card">
+            <h3>Déclarer un incident</h3>
+            <form id="ticketForm" data-csrf autocomplete="off" novalidate>
+              <input type="hidden" name="_csrf">
+              <label for="tkTitle">Titre</label><input id="tkTitle" type="text" maxlength="100" required>
+              <div class="row">
+                <div><label for="tkCategory">Catégorie</label><select id="tkCategory"><option>Phishing</option><option>Malware / Ransomware</option><option>Intrusion</option><option>Perte de données</option><option>Réseau</option><option>Autre</option></select></div>
+                <div><label for="tkSeverity">Criticité</label><select id="tkSeverity"><option>Faible</option><option selected>Moyenne</option><option>Haute</option><option>Critique</option></select></div>
+              </div>
+              <label for="tkDesc">Description</label><textarea id="tkDesc" maxlength="1000" required></textarea>
+              <div class="btn-row"><button class="btn btn-primary" type="submit">Créer et signer le ticket</button></div>
+              <div id="tkMsg" class="form-msg" role="alert"></div>
+            </form>
+            <details style="margin-top:10px"><summary class="hint">💡 Charges XSS de test (soutenance)</summary>
+              <div class="btn-row">
+                <button type="button" class="btn btn-sm" data-xss="img">&lt;img onerror&gt;</button>
+                <button type="button" class="btn btn-sm" data-xss="script">&lt;script&gt;</button>
+                <button type="button" class="btn btn-sm" data-xss="deface">HTML défacement</button>
+                <button type="button" class="btn btn-sm" data-xss="svg">&lt;svg onload&gt;</button>
+              </div>
+            </details>
+          </div>
+          <div class="card">
+            <h3 id="tkListTitle">Mes tickets</h3>
+            <div class="inline-form">
+              <div><label for="tkFilter">Filtrer</label><select id="tkFilter"><option value="">Tous les statuts</option><option>Ouvert</option><option>En cours</option><option>Résolu</option></select></div>
+              <div style="flex:0 0 auto"><button class="btn btn-sm" id="tkExportJson" type="button">⬇ JSON</button> <button class="btn btn-sm" id="tkExportCsv" type="button">⬇ CSV</button></div>
+            </div>
+            <div id="ticketList" style="margin-top:12px"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== COFFRE-FORT ===================== -->
+      <section id="view-vault" class="view" hidden>
+        <h2 class="view-title">🗄️ Coffre-fort chiffré <span class="chip">AES-GCM 256 bits</span></h2>
+        <div class="grid cols-2">
+          <div class="card">
+            <h3>Déposer un fichier</h3>
+            <p class="hint">Le fichier est inspecté (Magic Bytes + entropie de Shannon), puis chiffré <b>dans votre navigateur</b> avant stockage. Clé dérivée de votre mot de passe (PBKDF2) : même l'administrateur ne peut pas le lire. Taille max : 1,5 Mo.</p>
+            <form id="uploadForm" data-csrf novalidate>
+              <input type="hidden" name="_csrf">
+              <label for="vaultFile">Fichier (pdf, png, jpg, gif, txt, csv, zip, docx, xlsx)</label>
+              <input id="vaultFile" type="file">
+              <div class="btn-row"><button type="submit" class="btn btn-primary">🔒 Inspecter, chiffrer et stocker</button></div>
+            </form>
+            <h4>Fichiers de test (soutenance)</h4>
+            <div class="btn-row">
+              <button type="button" class="btn btn-sm" data-testfile="valid-pdf">✅ PDF valide</button>
+              <button type="button" class="btn btn-sm" data-testfile="valid-png">✅ PNG valide</button>
+              <button type="button" class="btn btn-sm btn-danger" data-testfile="fake-pdf">☠ faux PDF (en-tête .exe)</button>
+              <button type="button" class="btn btn-sm btn-danger" data-testfile="php-png">☠ PHP renommé .png</button>
+              <button type="button" class="btn btn-sm btn-danger" data-testfile="ransom">☠ « ransomware » (entropie)</button>
+            </div>
+            <div id="inspectOut"></div>
+          </div>
+          <div class="card">
+            <h3 id="vaultListTitle">Mes fichiers chiffrés</h3>
+            <div id="vaultList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================== OUTILS ===================== -->
+      <section id="view-tools" class="view" hidden>
+        <h2 class="view-title">🧰 Boîte à outils Réseau &amp; Cyber</h2>
+        <div class="tabs" role="tablist">
+          <button class="tab active" type="button" data-tool-tab="cidr" role="tab" aria-selected="true">🌐 Calculateur IPv4 / CIDR</button>
+          <button class="tab" type="button" data-tool-tab="encode" role="tab" aria-selected="false">🔣 Encodage &amp; Hachage</button>
+          <button class="tab" type="button" data-tool-tab="headers" role="tab" aria-selected="false">📋 En-têtes HTTP / TLS</button>
+          <button class="tab" type="button" data-tool-tab="password" role="tab" aria-selected="false">🔑 Force &amp; entropie</button>
+        </div>
+
+        <div class="card" data-tool-panel="cidr">
+          <h3>Calculateur réseau IPv4 / CIDR</h3>
+          <div class="inline-form">
+            <div style="flex:2 1 260px"><label for="cidrInput">Adresse IP et masque</label><input id="cidrInput" type="text" value="192.168.10.45/26" placeholder="192.168.10.45/26 ou 192.168.10.45 255.255.255.192" class="mono"></div>
+            <div><label for="cidrSplit">Découper en /… (option)</label><input id="cidrSplit" type="text" placeholder="ex : 28"></div>
+            <div style="flex:0 0 auto"><button id="cidrBtn" class="btn btn-primary" type="button">Calculer</button></div>
+          </div>
+          <div class="btn-row"><button class="btn btn-sm" type="button" data-cidr-example="192.168.10.45/26">192.168.10.45/26</button><button class="btn btn-sm" type="button" data-cidr-example="10.0.0.1/8">10.0.0.1/8</button><button class="btn btn-sm" type="button" data-cidr-example="172.16.5.130 255.255.254.0">172.16.5.130 255.255.254.0</button><button class="btn btn-sm" type="button" data-cidr-example="203.0.113.77/31">/31 (RFC 3021)</button></div>
+          <div id="cidrOut" style="margin-top:12px"></div>
+        </div>
+
+        <div class="card" data-tool-panel="encode" hidden>
+          <h3>Encodage / décodage &amp; hachage en direct</h3>
+          <div class="row">
+            <div><label for="encMode">Format</label><select id="encMode"><option value="b64">Base64</option><option value="hex">Hexadécimal</option><option value="url">URL (percent-encoding)</option></select></div>
+          </div>
+          <label for="encIn">Entrée (texte ou charge utile / payload)</label>
+          <textarea id="encIn" class="mono" placeholder="Collez ici un payload suspect : PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg== , %3Cscript%3E , 3c7363726970743e ..."></textarea>
+          <div class="btn-row">
+            <button id="encEncode" class="btn btn-primary" type="button">Encoder ▶</button>
+            <button id="encDecode" class="btn" type="button">◀ Décoder</button>
+            <button id="encAuto" class="btn" type="button">🔍 Décodage en cascade (analyse payload)</button>
+            <button id="encSwap" class="btn btn-ghost" type="button">⇅ Inverser</button>
+          </div>
+          <div id="encMsg" class="form-msg bad"></div>
+          <label for="encOut">Sortie</label>
+          <textarea id="encOut" class="mono" readonly></textarea>
+          <div id="encCascade"></div>
+          <h4>Empreintes de l'entrée (temps réel)</h4>
+          <p class="hint">SHA-256</p><div class="hash-out" id="encSha256"></div>
+          <p class="hint">SHA-1 (obsolète — pour comparaison)</p><div class="hash-out" id="encSha1"></div>
+          <p class="hint">Entropie de Shannon : <b id="encEntropy"></b></p>
+        </div>
+
+        <div class="card" data-tool-panel="headers" hidden>
+          <h3>Analyseur d'en-têtes HTTP de sécurité</h3>
+          <textarea id="hdrIn" class="mono" rows="7" placeholder="Collez ici les en-têtes de réponse (curl -sI https://site)"></textarea>
+          <div class="btn-row"><button id="hdrAnalyze" class="btn btn-primary" type="button">Analyser</button><button id="hdrFetch" class="btn" type="button">🌐 Récupérer les en-têtes de ce portail</button><button id="hdrSample" class="btn btn-ghost" type="button">Exemple vulnérable</button></div>
+          <div id="hdrOut" style="margin-top:12px"></div>
+          <h3 style="margin-top:22px">Analyseur TLS (sortie <span class="mono">openssl s_client</span>)</h3>
+          <textarea id="tlsIn" class="mono" rows="5" placeholder="openssl s_client -connect site:443 -brief   (collez le résultat)"></textarea>
+          <div class="btn-row"><button id="tlsAnalyze" class="btn btn-primary" type="button">Analyser TLS</button><button id="tlsSample" class="btn btn-ghost" type="button">Exemple faible</button></div>
+          <div id="tlsOut" style="margin-top:12px"></div>
+        </div>
+
+        <div class="card" data-tool-panel="password" hidden>
+          <h3>Vérificateur de force &amp; entropie</h3>
+          <p class="hint">Analyse locale : rien n'est envoyé, rien n'est stocké.</p>
+          <div class="inline-form"><div style="flex:3 1 260px"><label for="pwIn">Mot de passe à tester</label><input id="pwIn" type="password" autocomplete="off" maxlength="128"></div><div style="flex:0 0 auto"><button class="btn" id="pwToggle" type="button">👁 Afficher</button></div></div>
+          <div id="pwOut" style="margin-top:10px"></div>
+        </div>
+      </section>
+
+      <!-- ===================== CONFORMITÉ ===================== -->
+      <section id="view-rgpd" class="view" hidden>
+        <h2 class="view-title">⚖️ Conformité RGPD &amp; NIS2</h2>
+        <div class="grid cols-2">
+          <div class="card">
+            <h3>Mes droits (RGPD)</h3>
+            <div id="consentInfo" class="hint"></div>
+            <ul class="sec-list">
+              <li><span><b>Droit d'accès &amp; portabilité</b> (art. 15 &amp; 20)<br><span class="hint">Export JSON de toutes vos données.</span></span><button class="btn btn-sm" id="btnExportMine" type="button">⬇ Exporter</button></li>
+              <li><span><b>Droit à l'oubli</b> (art. 17)<br><span class="hint">Effacement complet du compte, des tickets et du coffre-fort.</span></span><button class="btn btn-sm btn-danger" id="btnErase" type="button">🗑 Effacer mes données</button></li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Référentiel NIS2 (art. 21) — auto-évaluation <span id="nis2Score" class="chip ok"></span></h3>
+            <ul class="sec-list" id="nis2List"></ul>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Registre simplifié des traitements (art. 30)</h3>
+          <div class="table-wrap"><table class="table">
+            <thead><tr><th>Traitement</th><th>Finalité</th><th>Base légale</th><th>Données</th><th>Conservation</th><th>Destinataires</th></tr></thead>
+            <tbody>
+              <tr><td>Gestion des comptes</td><td>Authentifier et autoriser les utilisateurs</td><td>Contrat / consentement</td><td>Nom, e-mail, empreinte PBKDF2, secret TOTP</td><td>Durée du compte</td><td>Administrateurs habilités</td></tr>
+              <tr><td>Tickets d'incident</td><td>Suivi et traitement des incidents de sécurité</td><td>Exécution du contrat</td><td>Titre, description, criticité, signature</td><td>5 ans (archivage) ou effacement sur demande</td><td>Équipe SOC</td></tr>
+              <tr><td>Coffre-fort</td><td>Stockage confidentiel de documents</td><td>Contrat</td><td>Fichiers chiffrés AES-GCM, empreinte SHA-256</td><td>Jusqu'à suppression par l'utilisateur</td><td>Propriétaire uniquement (clé dérivée du mot de passe)</td></tr>
+              <tr><td>Journalisation de sécurité (SIEM)</td><td>Détection d'intrusion, preuve, forensic</td><td>Intérêt légitime / obligation légale (LCEN)</td><td>IP, horodatage, user-agent, identifiant</td><td>12 mois glissants — conservés lors d'un effacement (finalité sécurité)</td><td>Administrateurs SOC</td></tr>
+            </tbody>
+          </table></div>
+          <p class="hint">DPO fictif : dpo@cyberportal.fr — Hébergement : navigateur de l'utilisateur (localStorage), aucun transfert hors UE.</p>
+        </div>
+      </section>
+
+      <!-- ===================== SOC ===================== -->
+      <section id="view-soc" class="view" hidden>
+        <h2 class="view-title">🛡️ Centre Opérationnel de Sécurité (SIEM / SOAR)</h2>
+        <div id="socKpis" class="kpi-row"></div>
+        <div class="grid cols-3">
+          <div class="card"><h3>Niveau de menace</h3><canvas id="gaugeThreat" class="gauge" aria-label="Jauge de niveau de menace"></canvas><div id="gaugeLabel" class="hint" style="text-align:center"></div></div>
+          <div class="card"><h3>Répartition des attaques</h3><canvas id="chartCats" class="chart" aria-label="Répartition des attaques par type"></canvas></div>
+          <div class="card"><h3>Connexions : réussies vs bloquées</h3><canvas id="chartLogins" class="chart" aria-label="Connexions réussies et bloquées"></canvas><div class="legend"><span><i style="background:var(--accent2)"></i>Réussies</span><span><i style="background:var(--critical)"></i>Bloquées</span></div></div>
+        </div>
+        <div class="card"><h3>Matrice MITRE ATT&amp;CK observée</h3><div id="mitreGrid" class="mitre-grid"></div></div>
+        <div class="card">
+          <h3>Journal SIEM <span id="logCount" class="chip"></span></h3>
+          <div class="inline-form">
+            <div><label for="logSev">Criticité</label><select id="logSev"><option value="">Toutes</option><option>CRITICAL</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option><option>INFO</option></select></div>
+            <div style="flex:2 1 200px"><label for="logSearch">Recherche (IP, événement, utilisateur, T-ID…)</label><input id="logSearch" type="search" maxlength="60"></div>
+            <div style="flex:0 0 auto" class="btn-row">
+              <button class="btn btn-primary" id="btnAudit" type="button">🔗 Auditer l'intégrité de la chaîne</button>
+              <button class="btn" id="btnCsv" type="button">⬇ CSV</button>
+              <button class="btn" id="btnJson" type="button">⬇ JSON</button>
+              <button class="btn btn-danger btn-sm" id="btnTamper" type="button">🧪 Altérer un log (démo attaquant)</button>
+            </div>
+          </div>
+          <div id="auditOut"></div>
+          <div class="table-wrap" style="margin-top:12px"><table class="table"><thead><tr><th>#</th><th>Horodatage (ISO-8601)</th><th>Criticité</th><th>MITRE</th><th>Événement</th><th>Utilisateur</th><th>IP source</th><th>Message</th><th>SHA-256</th></tr></thead><tbody id="logBody"></tbody></table></div>
+        </div>
+      </section>
+
+      <!-- ===================== ADMINISTRATION ===================== -->
+      <section id="view-admin" class="view" hidden>
+        <h2 class="view-title">⚙️ Administration &amp; gouvernance</h2>
+        <div class="grid cols-2">
+          <div class="card">
+            <h3>🎚️ Mode Sécurisé / Mode Vulnérable</h3>
+            <p class="hint">Désactivez les défenses à la volée pour démontrer leur efficacité au jury. Un bandeau rouge clignotant s'affiche pour tous.</p>
+            <label class="switch"><input type="checkbox" id="masterToggle"><span><b>Mode sécurisé (toutes défenses)</b><small>Interrupteur général</small></span></label>
+            <label class="switch"><input type="checkbox" data-defense="xss"><span>Anti-XSS (sanitisation entrée + sortie)<small>T1059.007</small></span></label>
+            <label class="switch"><input type="checkbox" data-defense="bruteforce"><span>Anti brute-force, captcha, bannissement IP<small>T1110</small></span></label>
+            <label class="switch"><input type="checkbox" data-defense="magicbytes"><span>Inspection Magic Bytes + entropie<small>T1204.002 / T1486</small></span></label>
+            <label class="switch"><input type="checkbox" data-defense="twofa"><span>Double authentification TOTP<small>T1078</small></span></label>
+          </div>
+          <div class="card">
+            <h3>🤖 Réponse automatisée (mini-SOAR)</h3>
+            <label class="switch"><input type="checkbox" id="soarEnabled"><span>SOAR activé<small>Blocage IP + révocation de session + alerte</small></span></label>
+            <label class="switch"><input type="checkbox" id="soarQuarantine"><span>Quarantaine automatique des fichiers suspects<small>S'applique si l'inspection est contournée</small></span></label>
+            <label for="soarThreshold">Seuil : événements HIGH/CRITICAL / même IP / 5 min</label>
+            <input id="soarThreshold" type="number" min="2" max="20" value="5">
+            <div class="btn-row"><button class="btn btn-danger" id="btnBurst" type="button">💥 Simuler une rafale d'attaque externe</button></div>
+            <p class="hint">Génère des alertes XSS depuis 198.51.100.66 pour déclencher le SOAR (blocage IP, alerte sonore et visuelle).</p>
+            <h4>Liste noire SOC (IP bannies)</h4>
+            <div class="table-wrap"><table class="table"><thead><tr><th>IP</th><th>Date</th><th>Motif</th><th></th></tr></thead><tbody id="blBody"></tbody></table></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>🧱 Simulateur de pare-feu (ACL) <span class="chip">1ʳᵉ règle correspondante gagne</span></h3>
+          <div class="inline-form">
+            <div style="flex:0 0 140px"><label for="fwPolicy">Politique par défaut</label><select id="fwPolicy"><option>DENY</option><option>ALLOW</option></select></div>
+          </div>
+          <form id="fwForm" data-csrf class="inline-form" novalidate>
+            <input type="hidden" name="_csrf">
+            <div style="flex:0 0 110px"><label for="fwAction">Action</label><select id="fwAction"><option>DENY</option><option>ALLOW</option></select></div>
+            <div><label for="fwSrc">Source (any, IP, CIDR)</label><input id="fwSrc" type="text" value="198.51.100.0/24" class="mono"></div>
+            <div style="flex:0 0 110px"><label for="fwProto">Proto</label><select id="fwProto"><option>ANY</option><option>TCP</option><option>UDP</option></select></div>
+            <div style="flex:0 0 130px"><label for="fwPort">Port (* / 443 / 1000-2000)</label><input id="fwPort" type="text" value="*" class="mono"></div>
+            <div style="flex:2 1 200px"><label for="fwDesc">Description</label><input id="fwDesc" type="text" maxlength="80" value="Plage suspecte"></div>
+            <div style="flex:0 0 auto"><button class="btn btn-primary" type="submit">Ajouter</button></div>
+          </form>
+          <div id="fwMsg" class="form-msg" role="alert"></div>
+          <div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>Actif</th><th>Action</th><th>Source</th><th>Proto</th><th>Port</th><th>Description</th><th></th></tr></thead><tbody id="fwBody"></tbody></table></div>
+          <h4>Tester un paquet</h4>
+          <form id="fwTestForm" class="inline-form" novalidate>
+            <div><label for="ftIp">IP source</label><input id="ftIp" type="text" class="mono" value="198.51.100.66"></div>
+            <div style="flex:0 0 110px"><label for="ftPort">Port</label><input id="ftPort" type="text" class="mono" value="443"></div>
+            <div style="flex:0 0 110px"><label for="ftProto">Proto</label><select id="ftProto"><option>TCP</option><option>UDP</option></select></div>
+            <div style="flex:0 0 auto"><button class="btn" type="submit">Évaluer</button></div>
+          </form>
+          <div id="ftOut"></div>
+        </div>
+        <div class="card">
+          <h3>👥 Comptes utilisateurs</h3>
+          <div class="table-wrap"><table class="table"><thead><tr><th>E-mail</th><th>Nom</th><th>Rôle</th><th>Statut</th><th>Échecs</th><th>Verrou</th><th>Actions</th></tr></thead><tbody id="userBody"></tbody></table></div>
+        </div>
+        <div class="card">
+          <h3>🧯 Maintenance</h3>
+          <div class="btn-row">
+            <button class="btn" id="btnSelfTest" type="button">🧪 Auto-tests cryptographiques</button>
+            <button class="btn btn-danger" id="btnFactory" type="button">♻️ Réinitialisation d'usine (Factory Reset)</button>
+          </div>
+          <div id="selfTestOut"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="footer">CyberPortal — Chef-d'œuvre Bac Pro CIEL 2026 • Application pédagogique 100 % statique : les contrôles côté client ne remplacent pas un backend sécurisé.</div>
+
+  <!-- Écran de verrouillage (inactivité 10 min) -->
+  <div id="lockScreen" class="lockscreen hidden" role="dialog" aria-modal="true" aria-label="Session verrouillée">
+    <div class="card">
+      <h2>🔒 Session verrouillée</h2>
+      <p class="hint">Inactivité supérieure à 10 minutes. Ressaisissez votre mot de passe pour reprendre.</p>
+      <form id="unlockForm" novalidate>
+        <input id="unlockPwd" type="password" autocomplete="current-password" placeholder="Mot de passe" maxlength="128">
+        <div class="btn-row" style="justify-content:center"><button class="btn btn-primary" type="submit">Déverrouiller</button><button class="btn btn-ghost" type="button" id="unlockLogout">Déconnexion</button></div>
+        <div id="unlockMsg" class="form-msg bad"></div>
+      </form>
+    </div>
+  </div>
+  <div id="flash" class="flash" aria-hidden="true"></div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <div id="modalRoot"></div>
+
+  <script src="js/crypto-security.js"></script>
+  <script src="js/network-tools.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
