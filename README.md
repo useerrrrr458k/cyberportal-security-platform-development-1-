@@ -334,4 +334,5 @@ Le chaînage prouve l'**intégrité relative** : toute modification *partielle* 
 *Projet pédagogique — Bac Pro CIEL. Références : ANSSI (guide de sécurité des mots de passe), OWASP ASVS / Cheat Sheets, RFC 4226 / 6238 (HOTP/TOTP), NIST SP 800-63B / 800-132 (PBKDF2), MITRE ATT&CK, directive NIS2 (UE 2022/2555), RGPD (UE 2016/679).*
 #   c y b e r p o r t a l - s e c u r i t y - p l a t f o r m - d e v e l o p m e n t - 1 -  
  #   c y b e r p o r t a l - s e c u r i t y - p l a t f o r m - d e v e l o p m e n t - 1 -  
+ #   c y b e r p o r t a l - s e c u r i t y - p l a t f o r m - d e v e l o p m e n t - 1 -  
  
